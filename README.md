@@ -13,7 +13,7 @@
 
 ## 使用
 
-从 [Releases](https://github.com/tedaimengtech/luci-app-cqu-autologin/releases) 下载并安装软件包，然后在 LuCI 的“服务 → 校园网自动登录”中配置。保存并应用后，建议执行一次：
+从 [Releases](https://github.com/tedaimengtech/luci-app-cqu-autologin/releases) 下载对应的软件包：OpenWrt 24.10 使用 `.ipk`（`opkg install ./文件名.ipk`），OpenWrt 25.12 使用 `.apk`（`apk add --allow-untrusted ./文件名.apk`，仅对信任的 Release 附件使用 `--allow-untrusted`）。安装后，在 LuCI 的“服务 → 校园网自动登录”中配置。保存并应用后，建议执行一次：
 
 ```sh
 /etc/init.d/cqu-autologin enable
@@ -45,7 +45,7 @@ IPv6 检测达到“连续失败次数”且本轮 IPv4 公网可达时，通过
 
 ## 版本发布
 
-推送 `main` / `master` 或手动运行 workflow 后，自动构建并发布新的 Release，无需手动创建标签。
+推送 `main` / `master` 或手动运行 workflow 后，分别使用 OpenWrt 24.10 和 25.12 SDK 构建 `.ipk` 和 `.apk`。两种格式均构建成功后，自动发布到同一个 Release，无需手动创建标签。
 
 版本格式为 `v年.月.日.时分秒.运行编号.重跑次数`，时间使用北京时间（Asia/Shanghai），例如 `v2026.10.23.233000.123456789.1`。运行编号和重跑次数用于区分同时构建及重新运行的任务。
 
@@ -55,7 +55,7 @@ IPv6 检测达到“连续失败次数”且本轮 IPv4 公网可达时，通过
 
 workflow 缓存已解压的 OpenWrt SDK 和准备好的 feeds，命中后跳过下载及 feed 更新、安装。宿主依赖只安装运行器尚未提供的部分，不重复安装已存在的软件包。
 
-插件只有 Shell、JavaScript 和配置文件，因此使用 `NO_DEPS=1` 打包，并关闭 JS/Lua/CSS 压缩；不构建 Lua、LuCI 的压缩工具，也不连带编译 curl、rpcd、ucode 等运行依赖。关闭压缩只会让界面文件略大，运行依赖声明仍保留，安装时由 opkg 处理。SDK 自身必要的准备或打包工具仍可能在首次使用时生成。
+插件只有 Shell、JavaScript 和配置文件，因此使用 `NO_DEPS=1` 打包，并关闭 JS/Lua/CSS 压缩；不构建 Lua、LuCI 的压缩工具，也不连带编译 curl、rpcd、ucode 等运行依赖。关闭压缩只会让界面文件略大，运行依赖声明仍保留，安装时由对应的包管理器处理。SDK 自身必要的准备或打包工具仍可能在首次使用时生成。
 
 缓存按运行平台、SDK 版本、目标平台和 `SDK_CACHE_VERSION` 隔离。需要刷新 feeds 时，增加 `.github/workflows/build.yml` 中的 `SDK_CACHE_VERSION`；更换 SDK 版本或目标平台也会自动重新准备。缓存丢失或被清理后自动重建。
 

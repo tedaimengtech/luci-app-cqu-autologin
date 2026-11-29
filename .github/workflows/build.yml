@@ -17,14 +17,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.generate.outputs.version }}
+    steps:
+      - name: Generate shared package version
+        id: generate
+        run: |
+          timestamp="$(TZ=Asia/Shanghai date +'%Y.%m.%d.%H%M%S')"
+          echo "version=${timestamp}.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - openwrt_release: '24.10.4'
+            format: ipk
+            package_glob: 'luci-app-cqu-autologin_*.ipk'
+          - openwrt_release: '25.12.6'
+            format: apk
+            package_glob: 'luci-app-cqu-autologin-*.apk'
 
     env:
-      OPENWRT_RELEASE: 24.10.4
+      OPENWRT_RELEASE: ${{ matrix.openwrt_release }}
       OPENWRT_TARGET: x86/64
       # Bump to rebuild the SDK and refresh all feeds.
       SDK_CACHE_VERSION: 3
@@ -81,18 +101,16 @@ jobs:
           key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
 
       - name: Package plugin and collect artifact
-        id: version
+        env:
+          PACKAGE_VERSION: ${{ needs.version.outputs.version }}
+          PACKAGE_GLOB: ${{ matrix.package_glob }}
         run: |
-          timestamp="$(TZ=Asia/Shanghai date +'%Y.%m.%d.%H%M%S')"
-          version="${timestamp}.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-
           # Copy only package inputs; never reuse old project sources or output.
           package_dir=openwrt-sdk/package/luci-app-cqu-autologin
           mkdir -p "$package_dir"
           cp package-source/Makefile "$package_dir/"
           cp -a package-source/htdocs package-source/root "$package_dir/"
-          sed -i "/^LUCI_TITLE:=/i PKG_VERSION:=${version}\nPKG_RELEASE:=1" "$package_dir/Makefile"
+          sed -i "/^LUCI_TITLE:=/i PKG_VERSION:=${PACKAGE_VERSION}\nPKG_RELEASE:=1" "$package_dir/Makefile"
 
           cd openwrt-sdk
           printf '%s\n' \
@@ -110,23 +128,38 @@ jobs:
             -j"$(nproc)" V=s
           cd ..
           mkdir -p artifacts
-          find openwrt-sdk/bin/packages -type f \
-            \( -name 'luci-app-cqu-autologin_*.ipk' -o -name 'luci-app-cqu-autologin-*.apk' \) \
-            -exec cp -v {} artifacts/ \;
-          test -n "$(find artifacts -type f -print -quit)"
+          package_file="$(find openwrt-sdk/bin/packages -type f -name "$PACKAGE_GLOB" -print -quit)"
+          if [[ -z "$package_file" ]]; then
+            echo "Expected package not found: $PACKAGE_GLOB" >&2
+            exit 1
+          fi
+          cp -v "$package_file" artifacts/
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-cqu-autologin-${{ steps.version.outputs.tag }}
+          name: luci-app-cqu-autologin-${{ matrix.format }}-v${{ needs.version.outputs.version }}
           path: artifacts/*
           if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download both package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: luci-app-cqu-autologin-*-v${{ needs.version.outputs.version }}
+          path: artifacts
+          merge-multiple: true
 
       - name: Publish time-based release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_TAG: v${{ needs.version.outputs.version }}
         run: |
           gh release create "$RELEASE_TAG" artifacts/* \
             --target "$GITHUB_SHA" \
